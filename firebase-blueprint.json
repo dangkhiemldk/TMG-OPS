@@ -1,0 +1,174 @@
+{
+  "entities": {
+    "Branch": {
+      "title": "Branch",
+      "description": "F&B Branch information",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "managerEmail": { "type": "string", "format": "email" }
+      },
+      "required": ["id", "name", "managerEmail"]
+    },
+    "Staff": {
+      "title": "Staff",
+      "description": "Employee information",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "employeeId": { "type": "string" },
+        "name": { "type": "string" },
+        "branchId": { "type": "string" },
+        "role": { "type": "string", "enum": ["Staff", "Leader", "Manager"] },
+        "email": { "type": "string", "format": "email" },
+        "permissions": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["id", "employeeId", "name", "branchId", "role"]
+    },
+    "InventoryProduct": {
+      "title": "InventoryProduct",
+      "description": "Product in inventory",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "branchId": { "type": "string" },
+        "name": { "type": "string" },
+        "sku": { "type": "string" },
+        "unit": { "type": "string" },
+        "category": { "type": "string" },
+        "costPrice": { "type": "number" },
+        "minStock": { "type": "number" },
+        "maxStock": { "type": "number" },
+        "shelfLifeDays": { "type": "number" },
+        "alertDays": { "type": "number" }
+      },
+      "required": ["id", "branchId", "name", "sku", "unit", "category", "costPrice"]
+    },
+    "WasteTransaction": {
+      "title": "WasteTransaction",
+      "description": "Inventory waste record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "date": { "type": "string", "format": "date" },
+        "branchId": { "type": "string" },
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "items": { "type": "array" },
+        "totalCost": { "type": "number" }
+      },
+      "required": ["date", "branchId", "userId", "items"]
+    },
+    "ImportTransaction": {
+      "title": "ImportTransaction",
+      "description": "Inventory import record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "date": { "type": "string", "format": "date" },
+        "branchId": { "type": "string" },
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "items": { "type": "array" },
+        "totalCost": { "type": "number" }
+      },
+      "required": ["date", "branchId", "userId", "items"]
+    },
+    "AuditTransaction": {
+      "title": "AuditTransaction",
+      "description": "Inventory audit record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "date": { "type": "string", "format": "date" },
+        "branchId": { "type": "string" },
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "items": { "type": "array" }
+      },
+      "required": ["date", "branchId", "userId", "items"]
+    },
+    "ShiftLog": {
+      "title": "ShiftLog",
+      "description": "Record of a staff shift",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "date": { "type": "string", "format": "date" },
+        "branchId": { "type": "string" },
+        "staffId": { "type": "string" },
+        "staffName": { "type": "string" },
+        "shift": { "type": "string", "enum": ["Ca 1", "Ca 2"] },
+        "layout": { "type": "string" },
+        "checkInTime": { "type": "string", "format": "date-time" },
+        "checkInStatus": { "type": "string", "enum": ["On-time", "Late"] },
+        "checkOutTime": { "type": "string", "format": "date-time" },
+        "checkOutStatus": { "type": "string", "enum": ["In-progress", "Completed"] },
+        "notes": { "type": "string" }
+      },
+      "required": ["date", "branchId", "staffId", "shift", "layout", "checkInTime"]
+    },
+    "CashReport": {
+      "title": "CashReport",
+      "description": "End of shift revenue and operational report",
+      "type": "object",
+      "properties": {
+        "branchId": { "type": "string" },
+        "date": { "type": "string", "format": "date" },
+        "shift": { "type": "string", "enum": ["Ca 1", "Ca 2"] },
+        "cashierName": { "type": "string" },
+        "managerName": { "type": "string" },
+        "manualTotal": { "type": "number" },
+        "pax": { "type": "number" },
+        "billCount": { "type": "number" },
+        "manHours": { "type": "number" },
+        "wasteCost": { "type": "number" },
+        "feedbackCount": { "type": "number" },
+        "googleStars5": { "type": "number" },
+        "changeFundActual": { "type": "number" },
+        "pettyCashRemaining": { "type": "number" },
+        "pettyCashSpent": { "type": "number" },
+        "payments": { "type": "object" },
+        "productSales": { "type": "object" },
+        "groupSales": { "type": "object" },
+        "checklistCompleted": { "type": "boolean" }
+      },
+      "required": ["branchId", "date", "shift", "cashierName", "manualTotal", "pax", "billCount"]
+    }
+  },
+  "firestore": {
+    "/branches/{branchId}": {
+      "schema": "Branch",
+      "description": "Collection of branches"
+    },
+    "/users/{userId}": {
+      "schema": "Staff",
+      "description": "User profiles and roles"
+    },
+    "/shiftLogs/{logId}": {
+      "schema": "ShiftLog",
+      "description": "Shift activity logs"
+    },
+    "/cashReports/{reportId}": {
+      "schema": "CashReport",
+      "description": "Daily cash and operational reports"
+    },
+    "/inventoryProducts/{productId}": {
+      "schema": "InventoryProduct",
+      "description": "Inventory product master data"
+    },
+    "/wasteTransactions/{id}": {
+      "schema": "WasteTransaction",
+      "description": "Waste records"
+    },
+    "/importTransactions/{id}": {
+      "schema": "ImportTransaction",
+      "description": "Import records"
+    },
+    "/auditTransactions/{id}": {
+      "schema": "AuditTransaction",
+      "description": "Audit records"
+    }
+  }
+}
