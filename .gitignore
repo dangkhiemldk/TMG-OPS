@@ -8,3 +8,5 @@ coverage/
 !.env.example
 ts_errors.txt
 *.txt
+.vercel
+.env*.local
