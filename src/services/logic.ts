@@ -5,7 +5,8 @@ import {
   eachDayOfInterval, 
   isSameDay, 
   getDay,
-  format
+  format,
+  parseISO
 } from 'date-fns';
 
 /**
@@ -16,7 +17,8 @@ export function calculateRangeTarget(
   startDate: Date,
   endDate: Date
 ): { revenue: number; pax: number } {
-  const monthStart = startOfMonth(new Date(target.month));
+  // Prevent timezone shift by appending day/time explicitly or using parseISO
+  const monthStart = startOfMonth(parseISO(`${target.month}-01T00:00:00`));
   const monthEnd = endOfMonth(monthStart);
   const allDaysInMonth = eachDayOfInterval({ start: monthStart, end: monthEnd });
   
@@ -51,7 +53,8 @@ export function forecastEndOfMonth(
   dailyData: { date: string; revenue: number }[],
   month: string
 ): number {
-  const monthStart = startOfMonth(new Date(month));
+  // Prevent timezone shift by appending day/time explicitly or using parseISO
+  const monthStart = startOfMonth(parseISO(`${month}-01T00:00:00`));
   const monthEnd = endOfMonth(monthStart);
   const today = new Date();
   

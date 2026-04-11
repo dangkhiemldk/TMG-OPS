@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import React, { useState } from 'react';
 import { 
   Save, 
   ChevronDown, 
@@ -16,16 +16,64 @@ import {
   Loader2
 } from 'lucide-react';
 import { cn } from '../lib/utils';
-import { db, handleFirestoreError, OperationType } from '../firebase';
-import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
+import { useSupabaseRealtime } from '../hooks/useSupabaseRealtime';
+import { CashReport } from '../types';
+
+// ─── Types ──────────────────────────────────────────────────────────────────
+
+interface PaymentInputProps {
+  key?: React.Key;
+  icon: React.ElementType;
+  label: string;
+  paymentKey: string;
+  value: number;
+  onChange: (key: string, val: number) => void;
+}
+
+interface ProductGroupProps {
+  key?: React.Key;
+  id: string;
+  name: string;
+  items: string[];
+  isExpanded: boolean;
+  onToggle: () => void;
+  groupRevenue: number;
+  productQtys: Record<string, number>;
+  onGroupRevenueChange: (groupId: string, val: number) => void;
+  onProductQtyChange: (groupId: string, productName: string, val: number) => void;
+}
+
+interface MetricInputProps {
+  icon: React.ElementType;
+  label: string;
+  value: number;
+  onChange: (val: number) => void;
+}
+
+// Payment method keys (deterministic)
+const PAYMENT_METHODS: { key: string; label: string; icon: React.ElementType }[] = [
+  { key: 'cash',     label: 'Cash',                 icon: Banknote },
+  { key: 'card',     label: 'Credit Card',           icon: CreditCard },
+  { key: 'transfer', label: 'Bank Transfer',         icon: Banknote },
+  { key: 'ewallet',  label: 'E-Wallet (Momo/Zalo)', icon: Wallet },
+  { key: 'grab',     label: 'GrabFood',              icon: Truck },
+  { key: 'shopee',   label: 'ShopeeFood',            icon: Truck },
+];
+
+const PRODUCT_GROUPS = [
+  { id: 'food',   name: 'Main Dishes',  items: ['Phở Bò', 'Cơm Tấm', 'Bún Chả'] },
+  { id: 'drinks', name: 'Beverages',    items: ['Cà Phê Sữa', 'Trà Đào', 'Nước Suối'] },
+];
 
 export default function DataEntry() {
-  const { user } = useAuth();
+  const { user, userData } = useAuth();
+  const { addRecord: addCashReport } = useSupabaseRealtime<CashReport>('cash_reports');
   const [expandedGroups, setExpandedGroups] = useState<string[]>(['food']);
   const [isSaving, setIsSaving] = useState(false);
   const [saveStatus, setSaveStatus] = useState<'idle' | 'success' | 'error'>('idle');
 
+  // ─── Form state ───────────────────────────────────────────────────────────
   const [formData, setFormData] = useState({
     manualTotal: 0,
     pax: 0,
@@ -39,37 +87,71 @@ export default function DataEntry() {
     pettyCashSpent: 0,
   });
 
-  const handleSave = async () => {
-    if (!user) return;
-    setIsSaving(true);
-    setSaveStatus('idle');
-    
-    const path = 'cashReports';
-    try {
-      await addDoc(collection(db, path), {
-        ...formData,
-        branchId: 'd1-flagship', // Hardcoded for demo
-        date: new Date().toISOString().split('T')[0],
-        shift: 'Ca 2',
-        cashierName: user.displayName,
-        cashierUid: user.uid,
-        createdAt: serverTimestamp(),
-        checklistCompleted: true
-      });
-      setSaveStatus('success');
-      setTimeout(() => setSaveStatus('idle'), 3000);
-    } catch (error) {
-      setSaveStatus('error');
-      handleFirestoreError(error, OperationType.CREATE, path);
-    } finally {
-      setIsSaving(false);
-    }
+  // Payments: controlled, key → amount
+  const [payments, setPayments] = useState<Record<string, number>>(
+    Object.fromEntries(PAYMENT_METHODS.map(m => [m.key, 0]))
+  );
+
+  // Product sales: groupId → { revenue, products: { productName → qty } }
+  const [groupRevenues, setGroupRevenues] = useState<Record<string, number>>({});
+  const [productQtys, setProductQtys] = useState<Record<string, Record<string, number>>>({});
+
+  // ─── Handlers ─────────────────────────────────────────────────────────────
+  const handlePaymentChange = (key: string, val: number) => {
+    setPayments(prev => ({ ...prev, [key]: val }));
+  };
+
+  const handleGroupRevenueChange = (groupId: string, val: number) => {
+    setGroupRevenues(prev => ({ ...prev, [groupId]: val }));
+  };
+
+  const handleProductQtyChange = (groupId: string, productName: string, val: number) => {
+    setProductQtys(prev => ({
+      ...prev,
+      [groupId]: { ...(prev[groupId] ?? {}), [productName]: val }
+    }));
   };
 
   const toggleGroup = (id: string) => {
     setExpandedGroups(prev => 
       prev.includes(id) ? prev.filter(g => g !== id) : [...prev, id]
     );
+  };
+
+  const handleSave = async () => {
+    if (!user || !userData) return;
+    setIsSaving(true);
+    setSaveStatus('idle');
+    
+    // Flatten productSales across all groups
+    const productSales: Record<string, number> = {};
+    for (const [groupId, qtys] of Object.entries(productQtys)) {
+      for (const [productName, qty] of Object.entries(qtys)) {
+        productSales[`${groupId}__${productName}`] = qty;
+      }
+    }
+
+    const path = 'cashReports';
+    try {
+      await addCashReport({
+        ...formData,
+        branchId: userData.branchId,
+        date: new Date().toISOString().split('T')[0],
+        shift: 'Ca 2',
+        cashierName: user.displayName || 'Unknown',
+        payments,
+        productSales,
+        groupSales: groupRevenues,
+        checklistCompleted: true
+      });
+      setSaveStatus('success');
+      setTimeout(() => setSaveStatus('idle'), 3000);
+    } catch (error) {
+      setSaveStatus('error');
+      console.error('Lỗi khi lưu báo cáo:', error);
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
@@ -85,12 +167,16 @@ export default function DataEntry() {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <PaymentInput icon={Banknote} label="Cash" />
-            <PaymentInput icon={CreditCard} label="Credit Card" />
-            <PaymentInput icon={Banknote} label="Bank Transfer" />
-            <PaymentInput icon={Wallet} label="E-Wallet (Momo/Zalo)" />
-            <PaymentInput icon={Truck} label="GrabFood" />
-            <PaymentInput icon={Truck} label="ShopeeFood" />
+            {PAYMENT_METHODS.map(method => (
+              <PaymentInput
+                key={method.key}
+                icon={method.icon}
+                label={method.label}
+                paymentKey={method.key}
+                value={payments[method.key]}
+                onChange={handlePaymentChange}
+              />
+            ))}
           </div>
 
           <div className="pt-6 border-t border-[#141414]/5">
@@ -202,20 +288,20 @@ export default function DataEntry() {
           <h3 className="text-xl font-bold tracking-tight mb-6">Product Sales</h3>
           
           <div className="flex-1 space-y-4 overflow-y-auto max-h-[600px] pr-2">
-            <ProductGroup 
-              id="food" 
-              name="Main Dishes" 
-              isExpanded={expandedGroups.includes('food')}
-              onToggle={() => toggleGroup('food')}
-              items={['Phở Bò', 'Cơm Tấm', 'Bún Chả']}
-            />
-            <ProductGroup 
-              id="drinks" 
-              name="Beverages" 
-              isExpanded={expandedGroups.includes('drinks')}
-              onToggle={() => toggleGroup('drinks')}
-              items={['Cà Phê Sữa', 'Trà Đào', 'Nước Suối']}
-            />
+            {PRODUCT_GROUPS.map(group => (
+              <ProductGroup 
+                key={group.id}
+                id={group.id}
+                name={group.name}
+                isExpanded={expandedGroups.includes(group.id)}
+                onToggle={() => toggleGroup(group.id)}
+                items={group.items}
+                groupRevenue={groupRevenues[group.id] ?? 0}
+                productQtys={productQtys[group.id] ?? {}}
+                onGroupRevenueChange={handleGroupRevenueChange}
+                onProductQtyChange={handleProductQtyChange}
+              />
+            ))}
           </div>
 
           <div className="mt-8 pt-8 border-t border-[#141414]/5 space-y-6">
@@ -251,7 +337,9 @@ export default function DataEntry() {
   );
 }
 
-function PaymentInput({ icon: Icon, label }: { icon: any, label: string }) {
+// ─── Sub-components ──────────────────────────────────────────────────────────
+
+function PaymentInput({ icon: Icon, label, paymentKey, value, onChange }: PaymentInputProps) {
   return (
     <div className="space-y-2">
       <label className="text-[10px] font-bold uppercase tracking-wider text-[#141414]/40 flex items-center gap-2">
@@ -261,13 +349,15 @@ function PaymentInput({ icon: Icon, label }: { icon: any, label: string }) {
       <input 
         type="number" 
         placeholder="0"
+        value={value || ''}
+        onChange={(e) => onChange(paymentKey, Number(e.target.value))}
         className="w-full p-4 bg-[#F5F5F0] rounded-2xl font-bold outline-none focus:ring-2 focus:ring-[#141414] transition-all"
       />
     </div>
   );
 }
 
-function MetricInput({ icon: Icon, label, value, onChange }: { icon: any, label: string, value: number, onChange: (val: number) => void }) {
+function MetricInput({ icon: Icon, label, value, onChange }: MetricInputProps) {
   return (
     <div className="space-y-2">
       <label className="text-[10px] font-bold uppercase tracking-wider text-[#141414]/40 flex items-center gap-2">
@@ -285,7 +375,13 @@ function MetricInput({ icon: Icon, label, value, onChange }: { icon: any, label:
   );
 }
 
-function ProductGroup({ id, name, items, isExpanded, onToggle }: any) {
+function ProductGroup({ 
+  id, name, items, isExpanded, onToggle, 
+  groupRevenue, productQtys, 
+  onGroupRevenueChange, onProductQtyChange 
+}: ProductGroupProps) {
+  const totalQty = Object.values(productQtys).reduce((s, v) => s + v, 0);
+
   return (
     <div className="border border-[#141414]/5 rounded-2xl overflow-hidden">
       <button 
@@ -294,7 +390,9 @@ function ProductGroup({ id, name, items, isExpanded, onToggle }: any) {
       >
         <div className="flex items-center gap-3">
           <span className="font-bold text-sm">{name}</span>
-          <span className="text-[10px] px-2 py-0.5 bg-[#141414]/5 rounded-full font-bold opacity-40">Total: 0</span>
+          <span className="text-[10px] px-2 py-0.5 bg-[#141414]/5 rounded-full font-bold opacity-40">
+            Total qty: {totalQty}
+          </span>
         </div>
         {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
       </button>
@@ -303,15 +401,27 @@ function ProductGroup({ id, name, items, isExpanded, onToggle }: any) {
         <div className="p-4 space-y-3 bg-white">
           <div className="flex items-center justify-between mb-2">
             <span className="text-[10px] font-bold uppercase opacity-30">Group Revenue</span>
-            <input type="number" placeholder="0" className="text-right font-bold text-sm outline-none w-24" />
+            <input 
+              type="number" 
+              placeholder="0" 
+              value={groupRevenue || ''}
+              onChange={(e) => onGroupRevenueChange(id, Number(e.target.value))}
+              className="text-right font-bold text-sm outline-none w-24 bg-[#F5F5F0] rounded p-1"
+            />
           </div>
           <div className="space-y-2">
-            {items.map((item: string) => (
+            {items.map((item) => (
               <div key={item} className="flex items-center justify-between py-2 border-b border-[#141414]/5 last:border-0">
                 <span className="text-sm font-medium">{item}</span>
                 <div className="flex items-center gap-2">
                   <span className="text-[10px] opacity-40">Qty:</span>
-                  <input type="number" placeholder="0" className="w-12 text-right font-bold outline-none bg-[#F5F5F0] rounded p-1 text-xs" />
+                  <input 
+                    type="number" 
+                    placeholder="0" 
+                    value={productQtys[item] || ''}
+                    onChange={(e) => onProductQtyChange(id, item, Number(e.target.value))}
+                    className="w-12 text-right font-bold outline-none bg-[#F5F5F0] rounded p-1 text-xs" 
+                  />
                 </div>
               </div>
             ))}

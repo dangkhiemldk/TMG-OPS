@@ -6,3 +6,5 @@ coverage/
 *.log
 .env*
 !.env.example
+ts_errors.txt
+*.txt

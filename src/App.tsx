@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   LayoutDashboard, 
   ClipboardList, 
@@ -13,9 +13,12 @@ import {
   Activity,
   User,
   LogOut,
-  Lock,
   ChevronDown,
-  ChevronUp
+  ChevronUp,
+  Shield,
+  MapPin,
+  Users,
+  Warehouse
 } from 'lucide-react';
 import { cn } from './lib/utils';
 import ShiftManager from './components/ShiftManager';
@@ -25,9 +28,12 @@ import ProductReport from './components/ProductReport';
 import SystemReport from './components/SystemReport';
 import GrowthComparison from './components/GrowthComparison';
 import InventoryModule from './components/InventoryModule';
+import AdminUsers from './components/AdminUsers';
+import AdminWarehouse from './components/AdminWarehouse';
+import AuthScreen from './components/AuthScreen';
 import { useAuth } from './contexts/AuthContext';
-import { auth } from './firebase';
-import { signOut } from 'firebase/auth';
+import { supabase } from './lib/supabase';
+import { Branch } from './types';
 
 type ModuleId = 
   | 'shift-manager' 
@@ -36,13 +42,15 @@ type ModuleId =
   | 'product-report' 
   | 'system-report' 
   | 'growth-comparison'
-  | 'inventory';
+  | 'inventory'
+  | 'admin-users'
+  | 'admin-warehouse';
 
 interface NavItem {
   id: ModuleId;
   label: string;
-  icon: any;
-  category: 'Revenue' | 'Inventory' | 'Operations';
+  icon: React.ElementType;
+  category: 'Revenue' | 'Inventory' | 'Operations' | 'Admin';
   permission: string;
 }
 
@@ -54,30 +62,27 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'system-report', label: 'System Overview', icon: BarChart3, category: 'Revenue', permission: 'revenue' },
   { id: 'growth-comparison', label: 'Growth Comparison', icon: TrendingUp, category: 'Revenue', permission: 'revenue' },
   { id: 'inventory', label: 'Inventory Management', icon: Package, category: 'Inventory', permission: 'inventory' },
+  { id: 'admin-users', label: 'Quản Lý Nhân Sự', icon: Users, category: 'Admin', permission: 'admin' },
+  { id: 'admin-warehouse', label: 'Thiết Lập Kho', icon: Warehouse, category: 'Admin', permission: 'admin' },
 ];
 
 export default function App() {
-  const { user, loading } = useAuth();
+  const { user, userData, loading } = useAuth();
   const [activeModule, setActiveModule] = useState<ModuleId>('shift-manager');
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
-  const [employeeId, setEmployeeId] = useState('');
-  const [isAuthorized, setIsAuthorized] = useState(false);
-  const [authError, setAuthError] = useState('');
-  const [expandedCats, setExpandedCats] = useState<string[]>(['Revenue', 'Inventory', 'Operations']);
+  const [expandedCats, setExpandedCats] = useState<string[]>(['Revenue', 'Inventory', 'Operations', 'Admin']);
+  const [branches, setBranches] = useState<Branch[]>([]);
+  const [globalBranchId, setGlobalBranchId] = useState<string>('all');
 
-  // Mock permissions for now - in real app, fetch from Firestore 'users' collection
-  const userPermissions = ['operations', 'revenue', 'inventory']; 
+  const userPermissions = userData?.permissions ?? [];
 
-  const handleEmployeeAuth = (e: React.FormEvent) => {
-    e.preventDefault();
-    // In a real app, we would verify this employeeId against the Firestore user document
-    if (employeeId === 'TMG888') { 
-      setIsAuthorized(true);
-      setAuthError('');
-    } else {
-      setAuthError('Invalid Employee ID. Try TMG888');
+  useEffect(() => {
+    if (userData?.role === 'Admin' || userData?.role === 'Manager') {
+      supabase.from('branches').select('*').then(({ data }) => {
+        if (data) setBranches(data);
+      });
     }
-  };
+  }, [userData?.role]);
 
   const toggleCat = (cat: string) => {
     setExpandedCats(prev => 
@@ -85,56 +90,29 @@ export default function App() {
     );
   };
 
+  // ─── Loading ─────────────────────────────────────────────────────────────
   if (loading) return (
     <div className="min-h-screen bg-[#F5F5F0] flex items-center justify-center">
       <div className="w-12 h-12 border-4 border-[#141414] border-t-transparent rounded-full animate-spin" />
     </div>
   );
 
-  if (!user || !isAuthorized) {
-    return (
-      <div className="min-h-screen bg-[#F5F5F0] flex items-center justify-center p-6">
-        <div className="bg-white p-12 rounded-[3rem] border border-[#141414]/5 shadow-2xl max-w-md w-full space-y-8">
-          <div className="text-center space-y-2">
-            <div className="w-20 h-20 bg-[#141414] text-white rounded-[2rem] flex items-center justify-center mx-auto mb-6 shadow-xl">
-              <Lock size={40} />
-            </div>
-            <h1 className="text-3xl font-bold tracking-tight">TMG Access</h1>
-            <p className="text-[#141414]/40 text-sm">Please enter your credentials to continue</p>
-          </div>
-
-          <form onSubmit={handleEmployeeAuth} className="space-y-6">
-            <div className="space-y-2">
-              <label className="text-[10px] font-bold uppercase tracking-widest text-[#141414]/40 px-2">Employee ID</label>
-              <input 
-                type="text" 
-                placeholder="Enter ID (e.g. TMG888)"
-                value={employeeId}
-                onChange={(e) => setEmployeeId(e.target.value)}
-                className="w-full px-6 py-4 bg-[#F5F5F0] rounded-2xl font-bold text-lg outline-none focus:ring-2 focus:ring-[#141414] transition-all"
-              />
-              {authError && <p className="text-red-500 text-[10px] font-bold px-2 uppercase">{authError}</p>}
-            </div>
-
-            {!user ? (
-              <div className="pt-4">
-                <ShiftManager /> {/* This handles Google Login */}
-              </div>
-            ) : (
-              <button 
-                type="submit"
-                className="w-full py-4 bg-[#141414] text-white rounded-2xl font-bold text-lg hover:scale-[1.02] transition-all shadow-lg"
-              >
-                Access System
-              </button>
-            )}
-          </form>
-        </div>
-      </div>
-    );
+  // ─── Auth Screen (Login / Register) ──────────────────────────────────────
+  if (!user || !userData) {
+    return <AuthScreen />;
   }
 
-  const filteredNav = NAV_ITEMS.filter(item => userPermissions.includes(item.permission));
+  const filteredNav = NAV_ITEMS.filter(item => {
+    // If user is Admin, they automatically see tabs categorized as 'Admin' 
+    if (userData.role === 'Admin' && item.category === 'Admin') return true;
+    return userPermissions.includes(item.permission);
+  });
+
+  // ─── Current date (dynamic) ──────────────────────────────────────────────
+  const now = new Date();
+  const currentDateStr = now.toLocaleDateString('vi-VN', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
+  const currentMonthStr = now.toLocaleDateString('vi-VN', { month: 'long', year: 'numeric' });
+  const branchLabel = userData?.branchId ?? 'N/A';
 
   return (
     <div className="min-h-screen bg-[#F5F5F0] text-[#141414] font-sans selection:bg-[#141414] selection:text-white">
@@ -161,7 +139,7 @@ export default function App() {
         </div>
 
         <nav className="mt-8 px-4 space-y-6 overflow-y-auto max-h-[calc(100vh-200px)]">
-          {['Revenue', 'Inventory', 'Operations'].map((cat) => {
+          {['Revenue', 'Inventory', 'Operations', 'Admin'].map((cat) => {
             const items = filteredNav.filter(i => i.category === cat);
             if (items.length === 0) return null;
             const isExpanded = expandedCats.includes(cat);
@@ -210,24 +188,19 @@ export default function App() {
         {/* User Profile */}
         <div className="absolute bottom-0 left-0 w-full p-6 border-t border-[#141414]/5 bg-white">
           <div className={cn("flex items-center gap-4", !isSidebarOpen && "justify-center")}>
-            <div className="w-10 h-10 bg-[#F5F5F0] rounded-full flex items-center justify-center overflow-hidden border border-[#141414]/5">
-              {user.photoURL ? (
-                <img src={user.photoURL} alt="User" referrerPolicy="no-referrer" />
-              ) : (
-                <User size={20} className="text-[#141414]/40" />
-              )}
+            <div className="w-10 h-10 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-full flex items-center justify-center text-white font-bold text-sm">
+              {userData.name?.charAt(0)?.toUpperCase() || 'U'}
             </div>
             {isSidebarOpen && (
               <div className="flex-1 min-w-0">
-                <p className="font-bold text-sm truncate">{user.displayName}</p>
-                <p className="text-[10px] font-bold uppercase tracking-widest text-[#141414]/40">ID: {employeeId}</p>
+                <p className="font-bold text-sm truncate">{userData.name}</p>
+                <p className="text-[10px] font-bold uppercase tracking-widest text-[#141414]/40">ID: {userData.employeeId}</p>
               </div>
             )}
             {isSidebarOpen && (
               <button 
-                onClick={() => {
-                  signOut(auth);
-                  setIsAuthorized(false);
+                onClick={async () => {
+                  await supabase.auth.signOut();
                 }}
                 className="p-2 hover:bg-red-50 text-red-500 rounded-xl transition-colors"
               >
@@ -248,17 +221,33 @@ export default function App() {
             <h2 className="text-2xl font-bold tracking-tighter">
               {NAV_ITEMS.find(i => i.id === activeModule)?.label}
             </h2>
-            <div className="flex items-center gap-4 text-[10px] font-bold uppercase tracking-widest text-[#141414]/40">
-              <span>Branch: D1 Flagship</span>
+            <div className="flex items-center gap-4 text-[10px] font-bold uppercase tracking-widest text-[#141414]/40 mt-1">
+              {userData.role === 'Admin' && ['inventory', 'dashboard', 'product-report', 'system-report', 'growth-comparison'].includes(activeModule) ? (
+                <div className="flex items-center gap-2 text-[#141414]">
+                  <MapPin size={12} />
+                  <select 
+                    value={globalBranchId} 
+                    onChange={e => setGlobalBranchId(e.target.value)}
+                    className="bg-transparent border-none outline-none font-bold text-[#141414] cursor-pointer"
+                  >
+                    <option value="all">TẤT CẢ CHI NHÁNH</option>
+                    {branches.map(b => (
+                      <option key={b.id} value={b.id}>{b.name}</option>
+                    ))}
+                  </select>
+                </div>
+              ) : (
+                <span>Branch: {branchLabel}</span>
+              )}
               <span className="w-1 h-1 bg-[#141414]/20 rounded-full" />
-              <span>Accounting Period: April 2026</span>
+              <span>Kỳ: {currentMonthStr}</span>
             </div>
           </div>
           
           <div className="flex items-center gap-6">
             <div className="text-right">
-              <p className="text-[10px] font-bold uppercase tracking-widest text-[#141414]/40">Current Date</p>
-              <p className="font-bold">Thu, 09 Apr 2026</p>
+              <p className="text-[10px] font-bold uppercase tracking-widest text-[#141414]/40">Ngày hiện tại</p>
+              <p className="font-bold">{currentDateStr}</p>
             </div>
             <button className="p-3 bg-white border border-[#141414]/5 rounded-2xl hover:shadow-md transition-all">
               <Settings size={20} className="text-[#141414]/40" />
@@ -273,7 +262,9 @@ export default function App() {
           {activeModule === 'product-report' && <ProductReport />}
           {activeModule === 'system-report' && <SystemReport />}
           {activeModule === 'growth-comparison' && <GrowthComparison />}
-          {activeModule === 'inventory' && <InventoryModule />}
+          {activeModule === 'inventory' && <InventoryModule globalBranchId={globalBranchId} />}
+          {activeModule === 'admin-users' && <AdminUsers />}
+          {activeModule === 'admin-warehouse' && <AdminWarehouse />}
         </div>
       </main>
     </div>
