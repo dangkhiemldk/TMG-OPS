@@ -14,7 +14,7 @@ import {
   UserPlus
 } from 'lucide-react';
 import { cn } from '../lib/utils';
-import { supabase } from '../lib/supabase';
+import { supabase, isSupabaseConfigured } from '../lib/supabase';
 
 type AuthMode = 'login' | 'register';
 
@@ -67,10 +67,15 @@ export default function AuthScreen() {
     
     // Fetch branches from Supabase
     const fetchBranches = async () => {
-      const { data, error } = await supabase.from('branches').select('id, name');
-      if (!error && data && data.length > 0) {
-        setDbBranches(data);
-        setRegBranch(data[0].id);
+      if (!isSupabaseConfigured) return;
+      try {
+        const { data, error } = await supabase.from('branches').select('id, name');
+        if (!error && data && data.length > 0) {
+          setDbBranches(data);
+          setRegBranch(data[0].id);
+        }
+      } catch (err) {
+        console.error('Failed to fetch branches:', err);
       }
     };
     fetchBranches();

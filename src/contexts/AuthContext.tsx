@@ -1,9 +1,9 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { supabase } from '../lib/supabase';
+import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { Staff } from '../types';
 
 interface AuthContextType {
-  user: any | null; // Mapped to Firebase's User shape { uid, displayName, email }
+  user: any | null;
   userData: Staff | null;
   loading: boolean;
 }
@@ -16,38 +16,57 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   const handleSession = async (session: any) => {
-    const currentUser = session?.user ?? null;
-    if (currentUser) {
-      setUser({
-        uid: currentUser.id,
-        email: currentUser.email,
-        displayName: currentUser.user_metadata?.full_name || currentUser.email
-      });
-      
-      const { data, error } = await supabase.from('staff').select('*').eq('id', currentUser.id).single();
-      if (data && !error) {
-        setUserData({
-          id: data.id,
-          employeeId: data.employee_id,
-          name: data.name,
-          branchId: data.branch_id,
-          role: data.role,
-          permissions: data.permissions || []
+    try {
+      const currentUser = session?.user ?? null;
+      if (currentUser) {
+        setUser({
+          uid: currentUser.id,
+          email: currentUser.email,
+          displayName: currentUser.user_metadata?.full_name || currentUser.email
         });
+        
+        const { data, error } = await supabase.from('staff').select('*').eq('id', currentUser.id).single();
+        if (data && !error) {
+          setUserData({
+            id: data.id,
+            employeeId: data.employee_id,
+            name: data.name,
+            branchId: data.branch_id,
+            role: data.role,
+            permissions: data.permissions || []
+          });
+        } else {
+          setUserData(null);
+        }
       } else {
+        setUser(null);
         setUserData(null);
       }
-    } else {
+    } catch (err) {
+      console.error('AuthContext handleSession error:', err);
       setUser(null);
       setUserData(null);
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      handleSession(session);
-    });
+    // Nếu Supabase chưa được cấu hình → bỏ qua auth, hiển thị AuthScreen ngay
+    if (!isSupabaseConfigured) {
+      console.warn('Supabase chưa cấu hình. Bỏ qua auth check.');
+      setLoading(false);
+      return;
+    }
+
+    supabase.auth.getSession()
+      .then(({ data: { session } }) => {
+        handleSession(session);
+      })
+      .catch((err) => {
+        console.error('getSession failed:', err);
+        setLoading(false);
+      });
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
       handleSession(session);
